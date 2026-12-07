@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <!-- Solo se permite conectar al backend de Apps Script y a Google Fonts -->
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src https://script.google.com https://script.googleusercontent.com; form-action 'none'; base-uri 'none'">
+  <title>Registro de Apoyos | Clínica Costanera</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <!-- ============================ ENCABEZADO ============================ -->
+  <header class="topbar">
+    <div class="topbar__inner">
+      <div class="brand">
+        <img class="brand__logo" src="assets/logo-clinica-costanera.png" alt="Clínica Costanera" width="144" height="50">
+      </div>
+      <div class="topbar__title">Certificación de servicios a honorarios</div>
+      <div class="userbox" id="userbox" hidden>
+        <span class="userbox__name" id="user-nombre"></span>
+        <span class="badge" id="user-rol"></span>
+        <button type="button" class="btn btn--ghost btn--sm" id="btn-logout">Cerrar sesión</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="demo-banner" id="demo-banner" hidden>
+    <strong>Modo demostración:</strong> datos ficticios en memoria, no se guarda nada. Configure <code>API_URL</code> en <code>app.js</code> para conectar con Google Sheets.
+  </div>
+
+  <main class="container">
+
+    <!-- ============================== LOGIN ============================== -->
+    <section class="view view--login" id="view-login" aria-labelledby="login-title">
+      <div class="card card--login">
+        <div class="accent-line"></div>
+        <h1 id="login-title">Acceso jefaturas</h1>
+        <p class="muted">Registro y certificación de horas de servicios prestados por personal a honorarios. Uso exclusivo de jefaturas autorizadas y RR.HH.</p>
+
+        <form id="form-login" novalidate autocomplete="on">
+          <div class="field">
+            <label for="login-email">Correo corporativo</label>
+            <input type="email" id="login-email" name="email" autocomplete="username" required maxlength="120" placeholder="nombre.apellido@clinicacostanera.cl">
+            <p class="field__error" data-for="login-email"></p>
+          </div>
+          <div class="field">
+            <label for="login-pin">PIN (6 dígitos)</label>
+            <input type="password" id="login-pin" name="pin" inputmode="numeric" pattern="\d{6}" maxlength="6" autocomplete="current-password" required>
+            <p class="field__error" data-for="login-pin"></p>
+          </div>
+          <button type="submit" class="btn btn--primary btn--block" id="btn-login">Ingresar</button>
+        </form>
+
+        <form id="form-otp" novalidate hidden>
+          <p class="info">Enviamos un código de 6 dígitos a su correo. Vence en 10 minutos.</p>
+          <div class="field">
+            <label for="otp-codigo">Código de verificación</label>
+            <input type="text" id="otp-codigo" inputmode="numeric" pattern="\d{6}" maxlength="6" autocomplete="one-time-code" required>
+            <p class="field__error" data-for="otp-codigo"></p>
+          </div>
+          <button type="submit" class="btn btn--primary btn--block" id="btn-otp">Verificar</button>
+          <button type="button" class="btn btn--ghost btn--block" id="btn-otp-volver">Volver</button>
+        </form>
+
+        <p class="legal">Este registro constituye la certificación de la jefatura sobre servicios efectivamente prestados. No corresponde a control de asistencia del prestador. Toda acción queda auditada.</p>
+      </div>
+    </section>
+
+    <!-- =============================== APP =============================== -->
+    <section class="view" id="view-app" hidden>
+
+      <nav class="tabs" id="tabs" role="tablist" aria-label="Secciones" hidden>
+        <button type="button" class="tab is-active" role="tab" id="tab-btn-registrar" aria-controls="tab-registrar" aria-selected="true">Registrar apoyo</button>
+        <button type="button" class="tab" role="tab" id="tab-btn-consultar" aria-controls="tab-consultar" aria-selected="false">Consultar y consolidar</button>
+      </nav>
+
+      <!-- --------------------------- REGISTRAR --------------------------- -->
+      <section id="tab-registrar" role="tabpanel" aria-labelledby="tab-btn-registrar">
+        <form id="form-registro" class="card" novalidate>
+          <div class="card__head">
+            <h2>Nuevo registro de servicio</h2>
+            <p class="muted">Los campos marcados con <span class="req">*</span> son obligatorios.</p>
+          </div>
+
+          <div class="grid">
+            <div class="field">
+              <label for="f-area">Área / Unidad <span class="req">*</span></label>
+              <select id="f-area" required></select>
+              <p class="field__error" data-for="f-area"></p>
+            </div>
+
+            <div class="field field--wide">
+              <label for="f-apoyo">Nombre completo del apoyo <span class="req">*</span></label>
+              <div class="combo" id="combo-apoyo">
+                <input type="text" id="f-apoyo" role="combobox" aria-autocomplete="list" aria-expanded="false"
+                       aria-controls="f-apoyo-list" autocomplete="off" placeholder="Escriba para buscar…" required>
+                <input type="hidden" id="f-apoyo-id">
+                <ul class="combo__list" id="f-apoyo-list" role="listbox" hidden></ul>
+              </div>
+              <p class="hint" id="f-apoyo-cargo"></p>
+              <p class="field__error" data-for="f-apoyo"></p>
+            </div>
+
+            <div class="field">
+              <label for="f-fecha">Fecha del apoyo <span class="req">*</span></label>
+              <input type="date" id="f-fecha" required>
+              <p class="field__error" data-for="f-fecha"></p>
+            </div>
+
+            <div class="field">
+              <label for="f-entrada">Hora de entrada <span class="req">*</span></label>
+              <input type="time" id="f-entrada" step="60" required>
+              <p class="field__error" data-for="f-entrada"></p>
+            </div>
+
+            <div class="field">
+              <label for="f-salida">Hora de salida <span class="req">*</span></label>
+              <input type="time" id="f-salida" step="60" required>
+              <p class="field__error" data-for="f-salida"></p>
+            </div>
+
+            <fieldset class="field">
+              <legend>¿Tuvo colación? <span class="req">*</span></legend>
+              <div class="segmented">
+                <input type="radio" name="colacion" id="f-col-si" value="Sí"><label for="f-col-si">Sí</label>
+                <input type="radio" name="colacion" id="f-col-no" value="No"><label for="f-col-no">No</label>
+              </div>
+              <p class="field__error" data-for="f-colacion"></p>
+            </fieldset>
+
+            <div class="field">
+              <label for="f-min-col">Minutos de colación</label>
+              <input type="number" id="f-min-col" min="1" max="120" step="1" inputmode="numeric" disabled placeholder="—">
+              <div class="chips" id="chips-colacion">
+                <button type="button" class="chip" data-min="30" disabled>30</button>
+                <button type="button" class="chip" data-min="45" disabled>45</button>
+                <button type="button" class="chip" data-min="60" disabled>60</button>
+              </div>
+              <p class="field__error" data-for="f-min-col"></p>
+            </div>
+
+            <div class="calc" id="calc" aria-live="polite">
+              <span class="calc__label">Horas efectivas trabajadas</span>
+              <span class="calc__value" id="calc-valor">—</span>
+              <span class="calc__detail" id="calc-detalle">Complete entrada, salida y colación</span>
+            </div>
+
+            <div class="field">
+              <label for="f-justif">Justificación del apoyo <span class="req">*</span></label>
+              <select id="f-justif" required></select>
+              <p class="field__error" data-for="f-justif"></p>
+            </div>
+
+            <div class="field field--wide">
+              <label for="f-obs">Observación <span class="muted" id="obs-opcional">(opcional)</span></label>
+              <textarea id="f-obs" rows="2" maxlength="500" placeholder="Ej.: reemplazo de TENS con licencia médica"></textarea>
+              <p class="field__error" data-for="f-obs"></p>
+            </div>
+          </div>
+
+          <label class="declaracion">
+            <input type="checkbox" id="f-declaracion">
+            <span>Certifico, en mi calidad de jefatura del área, que los servicios indicados fueron efectivamente prestados en la fecha y horario registrados.</span>
+          </label>
+          <p class="field__error" data-for="f-declaracion"></p>
+
+          <div class="actions">
+            <button type="reset" class="btn btn--ghost" id="btn-limpiar">Limpiar</button>
+            <button type="submit" class="btn btn--primary" id="btn-registrar">Certificar y registrar</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- --------------------------- CONSULTAR --------------------------- -->
+      <section id="tab-consultar" role="tabpanel" aria-labelledby="tab-btn-consultar" hidden>
+        <form id="form-filtros" class="card filters" novalidate>
+          <div class="field">
+            <label for="q-mes">Mes</label>
+            <input type="month" id="q-mes">
+          </div>
+          <div class="field">
+            <label for="q-desde">Desde</label>
+            <input type="date" id="q-desde" required>
+          </div>
+          <div class="field">
+            <label for="q-hasta">Hasta</label>
+            <input type="date" id="q-hasta" required>
+          </div>
+          <div class="field">
+            <label for="q-area">Área</label>
+            <select id="q-area"></select>
+          </div>
+          <div class="field">
+            <label for="q-apoyo">Persona</label>
+            <select id="q-apoyo"></select>
+          </div>
+          <label class="check">
+            <input type="checkbox" id="q-anulados"> Incluir anulados
+          </label>
+          <div class="filters__actions">
+            <button type="submit" class="btn btn--primary" id="btn-buscar">Consultar</button>
+            <button type="button" class="btn btn--secondary" id="btn-csv" disabled>Exportar CSV</button>
+            <button type="button" class="btn btn--secondary" id="btn-pdf" title="Un certificado por área y jefatura, según el periodo y área seleccionados">Certificado PDF</button>
+          </div>
+        </form>
+
+        <div class="kpis" id="kpis" hidden>
+          <div class="kpi kpi--azul"><span class="kpi__label">Horas efectivas certificadas</span><span class="kpi__value" id="k-horas">0</span></div>
+          <div class="kpi kpi--verde"><span class="kpi__label">Registros</span><span class="kpi__value" id="k-registros">0</span></div>
+          <div class="kpi kpi--celeste"><span class="kpi__label">Personas</span><span class="kpi__value" id="k-personas">0</span></div>
+          <div class="kpi kpi--azul" id="k-monto-box" hidden><span class="kpi__label">Líquido · Retención · Bruto</span><span class="kpi__value kpi__value--sm" id="k-monto">—</span></div>
+        </div>
+
+        <div class="card" id="card-resumen" hidden>
+          <div class="card__head">
+            <h2>Consolidado por persona</h2>
+            <p class="muted">Total de horas efectivas certificadas en el periodo, listas para solicitar la boleta de honorarios.</p>
+          </div>
+          <div class="table-wrap"><table class="table" id="tabla-resumen"></table></div>
+        </div>
+
+        <div class="card" id="card-detalle" hidden>
+          <div class="card__head"><h2>Detalle de registros</h2></div>
+          <div class="table-wrap"><table class="table table--compact" id="tabla-detalle"></table></div>
+        </div>
+
+        <p class="empty" id="sin-resultados" hidden>No hay registros para los filtros seleccionados.</p>
+      </section>
+    </section>
+  </main>
+
+  <!-- ========================= DIÁLOGO ANULAR ========================== -->
+  <dialog id="dlg-anular" class="dialog">
+    <form method="dialog" id="form-anular" novalidate>
+      <h2>Anular registro</h2>
+      <p class="muted" id="anular-resumen"></p>
+      <div class="field">
+        <label for="anular-motivo">Motivo de la anulación <span class="req">*</span></label>
+        <textarea id="anular-motivo" rows="3" maxlength="300" required></textarea>
+        <p class="field__error" data-for="anular-motivo"></p>
+      </div>
+      <p class="hint">El registro no se elimina: queda marcado como anulado con su motivo y responsable.</p>
+      <div class="actions">
+        <button type="button" class="btn btn--ghost" id="btn-anular-cancelar">Cancelar</button>
+        <button type="submit" class="btn btn--danger" id="btn-anular-confirmar">Anular registro</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <!-- Área de impresión: certificados PDF (solo visible al imprimir / guardar como PDF) -->
+  <div id="print-area" aria-hidden="true"></div>
+
+  <footer class="footer">Clínica Costanera · Remuneraciones y RR.HH. · Uso interno</footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
